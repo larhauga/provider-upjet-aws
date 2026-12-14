@@ -6,9 +6,12 @@ package clients
 
 import (
 	"context"
+	"net/http"
+	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsmiddleware "github.com/aws/aws-sdk-go-v2/aws/middleware"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/feature/ec2/imds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go/middleware"
@@ -39,6 +42,9 @@ const (
 	// assumed when a ProviderConfig does not name another.
 	partitionAWS = "aws"
 )
+
+// Reuse connections across reconciles; the TF provider otherwise builds a transport per call.
+var sharedHTTPClient = awshttp.NewBuildableClient().Freeze().(*http.Client)
 
 type SetupConfig struct {
 	TerraformProvider *schema.Provider
@@ -419,6 +425,10 @@ func configureNoForkAWSClient(ctx context.Context, ps *terraform.Setup, config *
 
 	xpac := &xpprovider.AWSClient{}
 	xpac.SetServicePackagesField(p.(*xpprovider.AWSClient).GetServicePackages())
+	// The SDK can add AWS_CA_BUNDLE only to a BuildableClient.
+	if os.Getenv("AWS_CA_BUNDLE") == "" {
+		xpac.SetHTTPClient(ctx, sharedHTTPClient)
+	}
 
 	tfAwsConnsClient, diags := tfAwsConnsCfg.GetClient(ctx, xpac)
 	if diags.HasError() {
